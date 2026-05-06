@@ -45,54 +45,54 @@ def page_text_from_llm(path: Path) -> dict[int, str]:
 def parse_pdf(file_path: str | Path) -> dict[str, Any]:
     path = Path(file_path)
     llm_text_by_page = page_text_from_llm(path)
-    document = fitz.open(path)
     pages: list[dict[str, Any]] = []
     blocks: list[dict[str, Any]] = []
 
-    for page_index, page in enumerate(document):
-        page_number = page_index + 1
-        page_dict = page.get_text("dict")
-        page_blocks: list[str] = []
+    with fitz.open(path) as document:
+        for page_index, page in enumerate(document):
+            page_number = page_index + 1
+            page_dict = page.get_text("dict")
+            page_blocks: list[str] = []
 
-        for block_index, block in enumerate(page_dict.get("blocks", [])):
-            if block.get("type") != 0:
-                continue
+            for block_index, block in enumerate(page_dict.get("blocks", [])):
+                if block.get("type") != 0:
+                    continue
 
-            lines: list[str] = []
-            for line in block.get("lines", []):
-                spans = [span.get("text", "") for span in line.get("spans", [])]
-                line_text = clean_text("".join(spans))
-                if line_text:
-                    lines.append(line_text)
+                lines: list[str] = []
+                for line in block.get("lines", []):
+                    spans = [span.get("text", "") for span in line.get("spans", [])]
+                    line_text = clean_text("".join(spans))
+                    if line_text:
+                        lines.append(line_text)
 
-            text = clean_text(" ".join(lines))
-            if not text:
-                continue
+                text = clean_text(" ".join(lines))
+                if not text:
+                    continue
 
-            bbox = [round(float(value), 2) for value in block.get("bbox", [0, 0, 0, 0])]
-            page_blocks.append(text)
-            blocks.append(
+                bbox = [round(float(value), 2) for value in block.get("bbox", [0, 0, 0, 0])]
+                page_blocks.append(text)
+                blocks.append(
+                    {
+                        "page_number": page_number,
+                        "block_index": block_index,
+                        "block_type": "text",
+                        "text": text,
+                        "bbox": bbox,
+                    }
+                )
+
+            pages.append(
                 {
                     "page_number": page_number,
-                    "block_index": block_index,
-                    "block_type": "text",
-                    "text": text,
-                    "bbox": bbox,
+                    "width": round(float(page.rect.width), 2),
+                    "height": round(float(page.rect.height), 2),
+                    "text": llm_text_by_page.get(page_number) or "\n\n".join(page_blocks),
                 }
             )
 
-        pages.append(
-            {
-                "page_number": page_number,
-                "width": round(float(page.rect.width), 2),
-                "height": round(float(page.rect.height), 2),
-                "text": llm_text_by_page.get(page_number) or "\n\n".join(page_blocks),
-            }
-        )
-
-    return {
-        "page_count": document.page_count,
-        "metadata": document.metadata,
-        "pages": pages,
-        "blocks": blocks,
-    }
+        return {
+            "page_count": document.page_count,
+            "metadata": document.metadata,
+            "pages": pages,
+            "blocks": blocks,
+        }

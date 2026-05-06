@@ -20,10 +20,10 @@ class GeminiAnswer(BaseModel):
     citations: list[ModelCitation] = Field(default_factory=list)
 
 
-def generate_answer(question: str, chunks: list[RetrievedChunk]) -> GeminiAnswer:
+async def generate_answer(question: str, chunks: list[RetrievedChunk]) -> GeminiAnswer:
     settings = get_settings()
     client = build_client()
-    response = client.models.generate_content(
+    response = await client.aio.models.generate_content(
         model=settings.gemini_model,
         contents=build_prompt(question, chunks),
         config={

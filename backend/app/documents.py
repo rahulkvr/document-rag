@@ -195,7 +195,7 @@ async def ingest_pdf(file: UploadFile) -> DocumentSummary:
     raise RuntimeError("Uploaded document could not be loaded.")
 
 
-def answer_question(question: str, document_ids: list[str]) -> AnswerResult:
+async def answer_question(question: str, document_ids: list[str]) -> AnswerResult:
     trimmed = question.strip()
     if not trimmed:
         raise UserError("Enter a question.")
@@ -203,11 +203,11 @@ def answer_question(question: str, document_ids: list[str]) -> AnswerResult:
     if not document_ids:
         raise UserError("Select at least one ready document.")
 
-    chunks = retrieve_chunks(trimmed, document_ids, 8)
+    chunks = await run_in_threadpool(retrieve_chunks, trimmed, document_ids, 8)
     if not chunks:
         raise UserError("No indexed text is available for the selected documents.")
 
-    model_answer = generate_answer(trimmed, chunks)
+    model_answer = await generate_answer(trimmed, chunks)
     chunk_by_id = {chunk.id: chunk for chunk in chunks}
     citations: list[Citation] = []
 
@@ -231,7 +231,7 @@ def answer_question(question: str, document_ids: list[str]) -> AnswerResult:
     if not citations:
         raise UserError("The model did not return citations for its answer.")
 
-    persist_answer(trimmed, document_ids, model_answer.answer, citations)
+    await run_in_threadpool(persist_answer, trimmed, document_ids, model_answer.answer, citations)
 
     return AnswerResult(answer=model_answer.answer, citations=citations, retrievedCount=len(chunks))
 
@@ -290,4 +290,3 @@ def map_document(row: dict) -> DocumentSummary:
 
 def excerpt(text: str) -> str:
     return f"{text[:497]}..." if len(text) > 500 else text
-

@@ -1,7 +1,6 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
@@ -51,7 +50,7 @@ async def upload_documents(files: list[UploadFile] = File(...)) -> UploadResult:
 
 @app.post("/questions", response_model=AnswerResult)
 async def ask_question(request: QuestionRequest) -> AnswerResult:
-    return await run_user_action(run_in_threadpool(answer_question, request.question, request.documentIds))
+    return await run_user_action(answer_question(request.question, request.documentIds))
 
 
 async def run_user_action(awaitable):
