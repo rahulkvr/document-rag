@@ -1,11 +1,12 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from .db import ensure_schema
-from .documents import answer_question, ingest_pdf, list_documents
+from .documents import answer_question, delete_document, ingest_pdf, list_documents
 from .errors import UserError
 from .models import AnswerResult, AppState, QuestionRequest, UploadResult
 
@@ -21,7 +22,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().allowed_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -46,6 +47,12 @@ async def upload_documents(files: list[UploadFile] = File(...)) -> UploadResult:
         uploaded.append(await run_user_action(ingest_pdf(file)))
 
     return UploadResult(uploaded=uploaded)
+
+
+@app.delete("/documents/{document_id}", response_model=AppState)
+async def remove_document(document_id: str) -> AppState:
+    await run_user_action(run_in_threadpool(delete_document, document_id))
+    return AppState(documents=list_documents(), apiConfigured=is_api_configured())
 
 
 @app.post("/questions", response_model=AnswerResult)

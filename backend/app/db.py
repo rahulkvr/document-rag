@@ -5,7 +5,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from .config import get_settings
-from .schema import SCHEMA_SQL
+from .schema import build_schema_sql
 
 
 def connect():
@@ -13,8 +13,9 @@ def connect():
 
 
 def ensure_schema() -> None:
+    settings = get_settings()
     with connect() as conn:
-        conn.execute(SCHEMA_SQL)
+        conn.execute(build_schema_sql(settings.gemini_embedding_dimensions))
         conn.commit()
 
 
