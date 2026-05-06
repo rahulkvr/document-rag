@@ -5,10 +5,6 @@ from .errors import UserError
 from .gemini import build_client
 
 
-DOCUMENT_EMBEDDING_TASK = "RETRIEVAL_DOCUMENT"
-QUERY_EMBEDDING_TASK = "RETRIEVAL_QUERY"
-
-
 async def embed_text(text: str, task_type: str) -> list[float]:
     """Embed one text value with the configured Gemini embedding model."""
 
@@ -29,6 +25,28 @@ async def embed_text(text: str, task_type: str) -> list[float]:
 
 
 async def embed_texts(texts: list[str], task_type: str) -> list[list[float]]:
-    """Embed texts sequentially so each chunk receives its own vector."""
+    """Embed multiple texts in one request while preserving one vector per chunk."""
 
-    return [await embed_text(text, task_type) for text in texts]
+    if not texts:
+        return []
+
+    settings = get_settings()
+    response = await build_client().aio.models.embed_content(
+        model=settings.gemini_embedding_model,
+        contents=texts,
+        config=types.EmbedContentConfig(
+            task_type=task_type,
+            output_dimensionality=settings.gemini_embedding_dimensions,
+        ),
+    )
+
+    if not response.embeddings:
+        raise UserError("The embedding model returned an empty response.")
+
+    embeddings: list[list[float]] = []
+    for embedding in response.embeddings:
+        if not embedding.values:
+            raise UserError("The embedding model returned an empty vector.")
+        embeddings.append([float(value) for value in embedding.values])
+
+    return embeddings

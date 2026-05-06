@@ -12,7 +12,13 @@ except Exception:  # pragma: no cover - optional enhancement path
 def clean_text(value: str | None) -> str:
     """Normalize whitespace and repair common PDF text encoding artifacts."""
 
-    return repair_mojibake(" ".join((value or "").split()))
+    return repair_mojibake(" ".join(remove_nul_bytes(value).split()))
+
+
+def remove_nul_bytes(value: str | None) -> str:
+    """Remove NUL bytes because PostgreSQL text columns cannot store them."""
+
+    return (value or "").replace("\x00", "")
 
 
 def repair_mojibake(value: str) -> str:
@@ -43,7 +49,7 @@ def page_text_from_llm(path: Path) -> dict[int, str]:
         metadata = chunk.get("metadata", {}) if isinstance(chunk, dict) else {}
         page_number = metadata.get("page_number", index + 1)
         text = chunk.get("text", "") if isinstance(chunk, dict) else ""
-        result[int(page_number)] = text
+        result[int(page_number)] = remove_nul_bytes(text)
 
     return result
 

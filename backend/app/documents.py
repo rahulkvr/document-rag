@@ -9,12 +9,7 @@ from psycopg.types.json import Jsonb
 from .chunking import BlockRecord, build_chunks, build_paragraphs
 from .config import get_settings
 from .db import connect, transaction
-from .embeddings import (
-    DOCUMENT_EMBEDDING_TASK,
-    QUERY_EMBEDDING_TASK,
-    embed_text,
-    embed_texts,
-)
+from .embeddings import embed_text, embed_texts
 from .errors import UserError
 from .gemini import generate_answer
 from .models import AnswerResult, Citation, DocumentSummary
@@ -90,7 +85,8 @@ async def ingest_pdf(file: UploadFile) -> DocumentSummary:
 
     document_id = str(uuid4())
     content_hash = sha256(content).hexdigest()
-    upload_dir = Path(get_settings().upload_dir)
+    settings = get_settings()
+    upload_dir = Path(settings.upload_dir)
     upload_dir.mkdir(parents=True, exist_ok=True)
     file_path = upload_dir / f"{document_id}.pdf"
     file_path.write_bytes(content)
@@ -124,7 +120,7 @@ async def ingest_pdf(file: UploadFile) -> DocumentSummary:
         if not chunks:
             raise UserError("No selectable text was found in this PDF.")
 
-        embeddings = await embed_texts([chunk.embedding_text for chunk in chunks], DOCUMENT_EMBEDDING_TASK)
+        embeddings = await embed_texts([chunk.embedding_text for chunk in chunks], settings.document_embedding_task)
         if len(embeddings) != len(chunks):
             raise UserError("The embedding model returned an unexpected number of vectors.")
 
@@ -252,12 +248,13 @@ async def answer_question(question: str, document_ids: list[str]) -> AnswerResul
     if not document_ids:
         raise UserError("Select at least one ready document.")
 
+    settings = get_settings()
     history = await run_in_threadpool(load_recent_messages, document_ids, 4)
     retrieval_query = build_retrieval_query(trimmed, history)
     await run_in_threadpool(ensure_documents_have_embeddings, document_ids)
-    query_embedding = await embed_text(retrieval_query, QUERY_EMBEDDING_TASK)
+    query_embedding = await embed_text(retrieval_query, settings.query_embedding_task)
 
-    chunks = await run_in_threadpool(retrieve_chunks, retrieval_query, document_ids, query_embedding, 8)
+    chunks = await run_in_threadpool(retrieve_chunks, trimmed, document_ids, query_embedding)
     if not chunks:
         raise UserError("No indexed text is available for the selected documents.")
 

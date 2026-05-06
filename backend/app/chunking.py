@@ -2,6 +2,8 @@ import re
 from dataclasses import dataclass, field
 from uuid import uuid4
 
+from .config import get_settings
+
 
 @dataclass
 class BlockRecord:
@@ -37,11 +39,6 @@ class ChunkInput:
     section_path: str
     token_count: int
     bbox_rects: list[dict] = field(default_factory=list)
-
-
-TARGET_TOKENS = 900
-HARD_TOKEN_CAP = 1200
-OVERLAP_TOKENS = 100
 
 
 def build_paragraphs(document_id: str, blocks: list[BlockRecord]) -> list[ParagraphInput]:
@@ -82,6 +79,7 @@ def build_paragraphs(document_id: str, blocks: list[BlockRecord]) -> list[Paragr
 def build_chunks(document_id: str, paragraphs: list[ParagraphInput]) -> list[ChunkInput]:
     """Group paragraphs into page-aware chunks while enforcing the hard size cap."""
 
+    settings = get_settings()
     chunks: list[ChunkInput] = []
     current: list[ParagraphInput] = []
     current_tokens = 0
@@ -89,14 +87,23 @@ def build_chunks(document_id: str, paragraphs: list[ParagraphInput]) -> list[Chu
     for paragraph in paragraphs:
         paragraph_tokens = count_tokens(paragraph.text)
 
-        if paragraph_tokens > HARD_TOKEN_CAP:
+        if paragraph_tokens > settings.chunk_hard_token_cap:
             flush_chunk(document_id, chunks, current)
             current = []
             current_tokens = 0
-            chunks.extend(split_large_paragraph(document_id, paragraph))
+            chunks.extend(
+                split_large_paragraph(
+                    document_id,
+                    paragraph,
+                    settings.chunk_hard_token_cap,
+                    settings.chunk_overlap_tokens,
+                )
+            )
             continue
 
-        if current and (current_tokens + paragraph_tokens > TARGET_TOKENS or page_range_changed(current, paragraph)):
+        if current and (
+            current_tokens + paragraph_tokens > settings.chunk_target_tokens or page_range_changed(current, paragraph)
+        ):
             flush_chunk(document_id, chunks, current)
             current = []
             current_tokens = 0
@@ -139,15 +146,20 @@ def flush_chunk(document_id: str, chunks: list[ChunkInput], paragraphs: list[Par
     )
 
 
-def split_large_paragraph(document_id: str, paragraph: ParagraphInput) -> list[ChunkInput]:
+def split_large_paragraph(
+    document_id: str,
+    paragraph: ParagraphInput,
+    hard_token_cap: int,
+    overlap_tokens: int,
+) -> list[ChunkInput]:
     """Split an oversized paragraph into overlapping chunks without losing citation metadata."""
 
     words = [word for word in re.split(r"\s+", paragraph.text) if word]
     chunks: list[ChunkInput] = []
-    stride = HARD_TOKEN_CAP - OVERLAP_TOKENS
+    stride = hard_token_cap - overlap_tokens
 
     for start in range(0, len(words), stride):
-        chunk_words = words[start : start + HARD_TOKEN_CAP]
+        chunk_words = words[start : start + hard_token_cap]
         chunk_text = " ".join(chunk_words)
         chunks.append(
             ChunkInput(
