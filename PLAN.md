@@ -18,6 +18,8 @@ Build a document Q&A app that can ingest multiple PDFs, retrieve page- and parag
 ```env
 GEMINI_API_KEY=...
 GEMINI_MODEL=gemini-2.5-flash
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+GEMINI_EMBEDDING_DIMENSIONS=768
 PUBLIC_API_BASE_URL=http://localhost:8000
 ```
 
@@ -55,14 +57,15 @@ Tier 1 uses a baseline Postgres lexical retriever over stored chunks:
 - rank with Postgres full-text ranking
 - return the top chunks with page and paragraph metadata
 
-Tier 2 adds embeddings at ingestion:
+Tier 2 adds embeddings at ingestion and requires the selected documents to have embeddings:
 
-- embed `embedding_text` with `GEMINI_EMBEDDING_MODEL`
+- embed `embedding_text` with `gemini-embedding-001`
 - store vectors in pgvector with `GEMINI_EMBEDDING_DIMENSIONS`
 - embed the user question at query time
 - run full-text search and vector search separately
 - merge both result lists with Reciprocal Rank Fusion
 - send only the final top 4-8 chunks to Gemini
+- if a selected document was indexed before embeddings existed, return a clear re-upload/re-index error instead of silently falling back to lexical-only retrieval
 
 This hybrid approach keeps exact terms, names, page references, and acronyms searchable while still supporting semantic questions.
 
@@ -72,7 +75,7 @@ This hybrid approach keeps exact terms, names, page references, and acronyms sea
 - The model must return structured JSON: `answer` plus citations containing `chunk_id`, page number, and cited rationale.
 - The server validates that returned `chunk_id`s came from the retrieved context before rendering them.
 - Displayed source excerpts come from stored chunk text, not from model-generated quotes.
-- If Gemini omits citations, the app falls back to showing the highest-ranked retrieved chunks as supporting sources.
+- If Gemini omits citations or returns unknown chunk IDs, the API returns a clear error instead of inventing fallback citations.
 
 ## Tier 1 - Core
 
@@ -91,11 +94,11 @@ Done means: `docker compose up` starts the app, PDFs can be uploaded, a question
 
 ## Tier 2 - Retrieval Quality
 
-- Embed chunks at ingestion with `GEMINI_EMBEDDING_MODEL`.
+- Embed chunks at ingestion with `gemini-embedding-001`.
 - Use hybrid retrieval: Postgres full-text search for exact terms plus pgvector semantic search for meaning.
 - Merge keyword and vector results with Reciprocal Rank Fusion.
 - Add lightweight conversation history for follow-up questions.
-- Add fallback behavior when Gemini omits or mislabels citations.
+- Return explicit errors when Gemini omits or mislabels citations; do not show unrelated fallback sources.
 
 Done means: retrieval handles both exact document terms and semantic questions, while citations remain tied to stored chunk IDs.
 

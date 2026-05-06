@@ -9,11 +9,17 @@ from psycopg.types.json import Jsonb
 from .chunking import BlockRecord, build_chunks, build_paragraphs
 from .config import get_settings
 from .db import connect, transaction
+from .embeddings import (
+    DOCUMENT_EMBEDDING_TASK,
+    QUERY_EMBEDDING_TASK,
+    embed_text,
+    embed_texts,
+)
 from .errors import UserError
 from .gemini import generate_answer
 from .models import AnswerResult, Citation, DocumentSummary
 from .parser import parse_pdf
-from .retrieval import retrieve_chunks
+from .retrieval import retrieve_chunks, vector_literal
 
 
 def list_documents() -> list[DocumentSummary]:
@@ -38,7 +44,42 @@ def list_documents() -> list[DocumentSummary]:
     return [map_document(row) for row in rows]
 
 
+def delete_document(document_id: str) -> None:
+    """Delete an indexed document, its derived rows, and the uploaded PDF file."""
+
+    try:
+        uuid_document_id = UUID(document_id)
+    except ValueError as error:
+        raise UserError("Document was not found.") from error
+
+    with transaction() as conn:
+        deleted = conn.execute(
+            """
+            DELETE FROM documents
+            WHERE id = %s
+            RETURNING id
+            """,
+            (uuid_document_id,),
+        ).fetchone()
+
+        if deleted is None:
+            raise UserError("Document was not found.")
+
+        conn.execute(
+            """
+            DELETE FROM messages
+            WHERE document_ids && %s::uuid[]
+            """,
+            ([uuid_document_id],),
+        )
+
+    file_path = Path(get_settings().upload_dir) / f"{document_id}.pdf"
+    file_path.unlink(missing_ok=True)
+
+
 async def ingest_pdf(file: UploadFile) -> DocumentSummary:
+    """Store an uploaded PDF, parse it, chunk it, and persist indexed source metadata."""
+
     filename = file.filename or "uploaded.pdf"
     if not filename.lower().endswith(".pdf"):
         raise UserError("Only PDF files can be uploaded.")
@@ -82,6 +123,10 @@ async def ingest_pdf(file: UploadFile) -> DocumentSummary:
 
         if not chunks:
             raise UserError("No selectable text was found in this PDF.")
+
+        embeddings = await embed_texts([chunk.embedding_text for chunk in chunks], DOCUMENT_EMBEDDING_TASK)
+        if len(embeddings) != len(chunks):
+            raise UserError("The embedding model returned an unexpected number of vectors.")
 
         with transaction() as conn:
             for page in parsed["pages"]:
@@ -134,7 +179,7 @@ async def ingest_pdf(file: UploadFile) -> DocumentSummary:
                     ),
                 )
 
-            for chunk in chunks:
+            for chunk, embedding in zip(chunks, embeddings, strict=True):
                 conn.execute(
                     """
                     INSERT INTO chunks (
@@ -146,11 +191,12 @@ async def ingest_pdf(file: UploadFile) -> DocumentSummary:
                       block_ids,
                       chunk_text,
                       embedding_text,
+                      embedding,
                       section_path,
                       token_count,
                       bbox_rects
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::vector, %s, %s, %s)
                     """,
                     (
                         UUID(chunk.id),
@@ -161,6 +207,7 @@ async def ingest_pdf(file: UploadFile) -> DocumentSummary:
                         [UUID(value) for value in chunk.block_ids],
                         chunk.chunk_text,
                         chunk.embedding_text,
+                        vector_literal(embedding),
                         chunk.section_path,
                         chunk.token_count,
                         Jsonb(chunk.bbox_rects),
@@ -196,6 +243,8 @@ async def ingest_pdf(file: UploadFile) -> DocumentSummary:
 
 
 async def answer_question(question: str, document_ids: list[str]) -> AnswerResult:
+    """Answer a question using retrieved chunks from the selected ready documents."""
+
     trimmed = question.strip()
     if not trimmed:
         raise UserError("Enter a question.")
@@ -203,17 +252,24 @@ async def answer_question(question: str, document_ids: list[str]) -> AnswerResul
     if not document_ids:
         raise UserError("Select at least one ready document.")
 
-    chunks = await run_in_threadpool(retrieve_chunks, trimmed, document_ids, 8)
+    history = await run_in_threadpool(load_recent_messages, document_ids, 4)
+    retrieval_query = build_retrieval_query(trimmed, history)
+    await run_in_threadpool(ensure_documents_have_embeddings, document_ids)
+    query_embedding = await embed_text(retrieval_query, QUERY_EMBEDDING_TASK)
+
+    chunks = await run_in_threadpool(retrieve_chunks, retrieval_query, document_ids, query_embedding, 8)
     if not chunks:
         raise UserError("No indexed text is available for the selected documents.")
 
-    model_answer = await generate_answer(trimmed, chunks)
+    model_answer = await generate_answer(trimmed, chunks, history)
     chunk_by_id = {chunk.id: chunk for chunk in chunks}
     citations: list[Citation] = []
+    invalid_citation_ids: list[str] = []
 
     for model_citation in model_answer.citations:
         chunk = chunk_by_id.get(model_citation.chunkId)
         if chunk is None:
+            invalid_citation_ids.append(model_citation.chunkId)
             continue
 
         citations.append(
@@ -228,6 +284,10 @@ async def answer_question(question: str, document_ids: list[str]) -> AnswerResul
             )
         )
 
+    if invalid_citation_ids:
+        invalid_list = ", ".join(invalid_citation_ids)
+        raise UserError(f"The model returned citations outside the retrieved context: {invalid_list}.")
+
     if not citations:
         raise UserError("The model did not return citations for its answer.")
 
@@ -236,7 +296,62 @@ async def answer_question(question: str, document_ids: list[str]) -> AnswerResul
     return AnswerResult(answer=model_answer.answer, citations=citations, retrievedCount=len(chunks))
 
 
+def load_recent_messages(document_ids: list[str], limit: int) -> list[dict]:
+    """Load recent messages for lightweight follow-up context."""
+
+    uuid_document_ids = [UUID(value) for value in document_ids]
+
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT role, content
+            FROM messages
+            WHERE document_ids && %s::uuid[]
+            ORDER BY created_at DESC
+            LIMIT %s
+            """,
+            (uuid_document_ids, limit),
+        ).fetchall()
+
+    return list(reversed(rows))
+
+
+def build_retrieval_query(question: str, history: list[dict]) -> str:
+    """Blend recent conversation context into short follow-up retrieval queries."""
+
+    if not history:
+        return question
+
+    history_text = "\n".join(f"{message['role']}: {message['content'][:500]}" for message in history)
+    return f"{history_text}\ncurrent question: {question}"
+
+
+def ensure_documents_have_embeddings(document_ids: list[str]) -> None:
+    """Fail clearly when selected documents were indexed before Tier 2 embeddings."""
+
+    uuid_document_ids = [UUID(value) for value in document_ids]
+
+    with connect() as conn:
+        missing_count = conn.execute(
+            """
+            SELECT count(*)::integer AS count
+            FROM chunks
+            WHERE document_id = ANY(%s::uuid[])
+              AND embedding IS NULL
+            """,
+            (uuid_document_ids,),
+        ).fetchone()["count"]
+
+    if missing_count > 0:
+        raise UserError(
+            "Selected documents were indexed before embeddings were enabled. "
+            "Re-upload them to use hybrid retrieval."
+        )
+
+
 def persist_answer(question: str, document_ids: list[str], answer: str, citations: list[Citation]) -> None:
+    """Persist the user question, model answer, and validated citations."""
+
     uuid_document_ids = [UUID(value) for value in document_ids]
 
     with transaction() as conn:

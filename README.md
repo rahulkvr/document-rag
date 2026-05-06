@@ -14,7 +14,8 @@ Desktop document Q&A app for the Pharos Labs take-home task.
 
 1. Copy `.env.example` to `.env`.
 2. Set `GEMINI_API_KEY`.
-3. Start the stack:
+3. Optionally change `GEMINI_MODEL` or `GEMINI_EMBEDDING_DIMENSIONS`.
+4. Start the stack:
 
 ```sh
 docker compose up --build
@@ -55,3 +56,13 @@ The frontend calls `PUBLIC_API_BASE_URL`, defaulting to `http://localhost:8000`.
 - Retrieve top chunks with Postgres full-text search.
 - Ask Gemini to answer using only retrieved chunks.
 - Validate citation chunk IDs before displaying source excerpts.
+
+## Tier 2 Retrieval Quality
+
+- Embed chunks during upload with `gemini-embedding-001`.
+- Store embeddings in pgvector.
+- Embed the user question at query time.
+- Retrieve with both Postgres full-text search and pgvector semantic search.
+- Merge lexical and vector candidates with Reciprocal Rank Fusion.
+- Include recent conversation messages as lightweight follow-up context.
+- Return clear errors if selected documents lack embeddings or Gemini returns invalid citations.

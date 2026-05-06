@@ -1,4 +1,7 @@
-SCHEMA_SQL = """
+def build_schema_sql(embedding_dimensions: int) -> str:
+    """Build schema SQL with a pgvector column matching the configured embedding size."""
+
+    return f"""
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE IF NOT EXISTS documents (
@@ -52,6 +55,7 @@ CREATE TABLE IF NOT EXISTS chunks (
   block_ids uuid[] NOT NULL,
   chunk_text text NOT NULL,
   embedding_text text NOT NULL,
+  embedding vector({embedding_dimensions}),
   section_path text NOT NULL DEFAULT '',
   token_count integer NOT NULL,
   bbox_rects jsonb NOT NULL,
@@ -83,4 +87,11 @@ CREATE TABLE IF NOT EXISTS citations (
 CREATE INDEX IF NOT EXISTS documents_status_idx ON documents(status);
 CREATE INDEX IF NOT EXISTS chunks_document_id_idx ON chunks(document_id);
 CREATE INDEX IF NOT EXISTS chunks_search_vector_idx ON chunks USING gin(search_vector);
+
+ALTER TABLE chunks
+ADD COLUMN IF NOT EXISTS embedding vector({embedding_dimensions});
+
+CREATE INDEX IF NOT EXISTS chunks_embedding_idx
+ON chunks USING hnsw (embedding vector_cosine_ops)
+WHERE embedding IS NOT NULL;
 """

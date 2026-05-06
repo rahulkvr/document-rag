@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from .db import connect
@@ -16,11 +16,19 @@ class RetrievedChunk:
     rank: float
 
 
-def retrieve_chunks(question: str, document_ids: list[str], limit: int = 8) -> list[RetrievedChunk]:
+def retrieve_chunks(
+    question: str,
+    document_ids: list[str],
+    query_embedding: list[float],
+    limit: int = 8,
+) -> list[RetrievedChunk]:
+    """Retrieve chunks with full-text search, vector search, and RRF merging."""
+
     uuid_ids = [UUID(document_id) for document_id in document_ids]
+    candidate_limit = max(limit * 2, 12)
 
     with connect() as conn:
-        exact_rows = conn.execute(
+        lexical_rows = conn.execute(
             """
             WITH search AS (
               SELECT websearch_to_tsquery('english', %s) AS query
@@ -42,10 +50,64 @@ def retrieve_chunks(question: str, document_ids: list[str], limit: int = 8) -> l
             ORDER BY rank DESC, chunks.page_start ASC
             LIMIT %s
             """,
-            (question, uuid_ids, limit),
+            (question, uuid_ids, candidate_limit),
         ).fetchall()
 
-    return [map_chunk(row) for row in exact_rows]
+        query_vector = vector_literal(query_embedding)
+        vector_rows = conn.execute(
+            """
+            WITH query AS (
+              SELECT %s::vector AS embedding
+            )
+            SELECT
+              chunks.id,
+              chunks.document_id,
+              documents.filename,
+              chunks.page_start,
+              chunks.page_end,
+              chunks.paragraph_ids,
+              chunks.chunk_text,
+              1 - (chunks.embedding <=> query.embedding) AS rank
+            FROM chunks
+            JOIN documents ON documents.id = chunks.document_id
+            CROSS JOIN query
+            WHERE chunks.document_id = ANY(%s::uuid[])
+              AND chunks.embedding IS NOT NULL
+            ORDER BY chunks.embedding <=> query.embedding ASC, chunks.page_start ASC
+            LIMIT %s
+            """,
+            (query_vector, uuid_ids, candidate_limit),
+        ).fetchall()
+
+    return reciprocal_rank_fusion(
+        [
+            [map_chunk(row) for row in lexical_rows],
+            [map_chunk(row) for row in vector_rows],
+        ],
+        limit,
+    )
+
+
+def reciprocal_rank_fusion(result_lists: list[list[RetrievedChunk]], limit: int) -> list[RetrievedChunk]:
+    """Merge ranked lexical and vector result lists without trusting raw score scales."""
+
+    rank_constant = 60
+    chunks_by_id: dict[str, RetrievedChunk] = {}
+    scores: dict[str, float] = {}
+
+    for result_list in result_lists:
+        for rank_index, chunk in enumerate(result_list):
+            chunks_by_id.setdefault(chunk.id, chunk)
+            scores[chunk.id] = scores.get(chunk.id, 0.0) + 1 / (rank_constant + rank_index + 1)
+
+    ranked_ids = sorted(scores, key=lambda chunk_id: (-scores[chunk_id], chunks_by_id[chunk_id].page_start))
+    return [replace(chunks_by_id[chunk_id], rank=scores[chunk_id]) for chunk_id in ranked_ids[:limit]]
+
+
+def vector_literal(values: list[float]) -> str:
+    """Format a Python vector for pgvector query parameters."""
+
+    return "[" + ",".join(str(value) for value in values) + "]"
 
 
 def map_chunk(row: dict) -> RetrievedChunk:
