@@ -17,6 +17,8 @@ class RetrievedChunk:
 
 
 def retrieve_chunks(question: str, document_ids: list[str], limit: int = 8) -> list[RetrievedChunk]:
+    """Retrieve the top-ranked chunks for a question within selected documents."""
+
     uuid_ids = [UUID(document_id) for document_id in document_ids]
 
     with connect() as conn:

@@ -21,6 +21,8 @@ class GeminiAnswer(BaseModel):
 
 
 async def generate_answer(question: str, chunks: list[RetrievedChunk]) -> GeminiAnswer:
+    """Call Gemini asynchronously and validate its JSON response."""
+
     settings = get_settings()
     client = build_client()
     response = await client.aio.models.generate_content(
@@ -43,6 +45,8 @@ async def generate_answer(question: str, chunks: list[RetrievedChunk]) -> Gemini
 
 @cache
 def build_client():
+    """Build and cache a Gemini client for API-key or Vertex AI mode."""
+
     settings = get_settings()
 
     if settings.use_vertexai:
@@ -62,6 +66,8 @@ def build_client():
 
 
 def build_prompt(question: str, chunks: list[RetrievedChunk]) -> str:
+    """Build the grounded QA prompt from the user question and retrieved chunks."""
+
     context = "\n\n---\n\n".join(format_chunk(index, chunk) for index, chunk in enumerate(chunks))
 
     return f"""
@@ -78,6 +84,8 @@ Document context:
 
 
 def format_chunk(index: int, chunk: RetrievedChunk) -> str:
+    """Format one retrieved chunk with citation identifiers for the model prompt."""
+
     page_label = f"page {chunk.page_start}" if chunk.page_start == chunk.page_end else f"pages {chunk.page_start}-{chunk.page_end}"
     return "\n".join(
         [

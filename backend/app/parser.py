@@ -10,10 +10,14 @@ except Exception:  # pragma: no cover - optional enhancement path
 
 
 def clean_text(value: str | None) -> str:
+    """Normalize whitespace and repair common PDF text encoding artifacts."""
+
     return repair_mojibake(" ".join((value or "").split()))
 
 
 def repair_mojibake(value: str) -> str:
+    """Repair UTF-8 text that was decoded as Latin-1 when possible."""
+
     if not any(marker in value for marker in ("\u00e2", "\u00c2", "\u00c3")):
         return value
 
@@ -24,6 +28,8 @@ def repair_mojibake(value: str) -> str:
 
 
 def page_text_from_llm(path: Path) -> dict[int, str]:
+    """Use PyMuPDF4LLM page extraction as an optional text-quality enhancement."""
+
     if pymupdf4llm is None:
         return {}
 
@@ -43,6 +49,8 @@ def page_text_from_llm(path: Path) -> dict[int, str]:
 
 
 def parse_pdf(file_path: str | Path) -> dict[str, Any]:
+    """Extract page text, text blocks, page dimensions, and PDF metadata."""
+
     path = Path(file_path)
     llm_text_by_page = page_text_from_llm(path)
     pages: list[dict[str, Any]] = []

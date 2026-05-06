@@ -54,6 +54,8 @@ async def ask_question(request: QuestionRequest) -> AnswerResult:
 
 
 async def run_user_action(awaitable):
+    """Translate expected user errors from service functions into HTTP 400 responses."""
+
     try:
         return await awaitable
     except UserError as error:

@@ -39,6 +39,8 @@ def list_documents() -> list[DocumentSummary]:
 
 
 async def ingest_pdf(file: UploadFile) -> DocumentSummary:
+    """Store an uploaded PDF, parse it, chunk it, and persist indexed source metadata."""
+
     filename = file.filename or "uploaded.pdf"
     if not filename.lower().endswith(".pdf"):
         raise UserError("Only PDF files can be uploaded.")
@@ -196,6 +198,8 @@ async def ingest_pdf(file: UploadFile) -> DocumentSummary:
 
 
 async def answer_question(question: str, document_ids: list[str]) -> AnswerResult:
+    """Answer a question using retrieved chunks from the selected ready documents."""
+
     trimmed = question.strip()
     if not trimmed:
         raise UserError("Enter a question.")
@@ -237,6 +241,8 @@ async def answer_question(question: str, document_ids: list[str]) -> AnswerResul
 
 
 def persist_answer(question: str, document_ids: list[str], answer: str, citations: list[Citation]) -> None:
+    """Persist the user question, model answer, and validated citations."""
+
     uuid_document_ids = [UUID(value) for value in document_ids]
 
     with transaction() as conn:

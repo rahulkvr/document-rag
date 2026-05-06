@@ -15,6 +15,8 @@ class Settings:
 
 
 def get_settings() -> Settings:
+    """Read environment variables and return the API settings object."""
+
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
         raise RuntimeError("DATABASE_URL is required.")

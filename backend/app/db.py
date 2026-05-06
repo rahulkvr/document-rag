@@ -20,6 +20,8 @@ def ensure_schema() -> None:
 
 @contextmanager
 def transaction() -> Iterator[psycopg.Connection]:
+    """Yield a connection and commit or roll back the surrounding transaction."""
+
     with connect() as conn:
         try:
             yield conn

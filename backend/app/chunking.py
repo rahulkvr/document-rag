@@ -45,6 +45,8 @@ OVERLAP_TOKENS = 100
 
 
 def build_paragraphs(document_id: str, blocks: list[BlockRecord]) -> list[ParagraphInput]:
+    """Merge extracted text blocks into paragraph-level units, including page-spanning paragraphs."""
+
     paragraphs: list[ParagraphInput] = []
 
     for block in blocks:
@@ -78,6 +80,8 @@ def build_paragraphs(document_id: str, blocks: list[BlockRecord]) -> list[Paragr
 
 
 def build_chunks(document_id: str, paragraphs: list[ParagraphInput]) -> list[ChunkInput]:
+    """Group paragraphs into page-aware chunks while enforcing the hard size cap."""
+
     chunks: list[ChunkInput] = []
     current: list[ParagraphInput] = []
     current_tokens = 0
@@ -105,11 +109,15 @@ def build_chunks(document_id: str, paragraphs: list[ParagraphInput]) -> list[Chu
 
 
 def page_range_changed(current: list[ParagraphInput], paragraph: ParagraphInput) -> bool:
+    """Return whether the next paragraph belongs to a different source page range."""
+
     first = current[0]
     return first.page_start != paragraph.page_start or first.page_end != paragraph.page_end
 
 
 def flush_chunk(document_id: str, chunks: list[ChunkInput], paragraphs: list[ParagraphInput]) -> None:
+    """Append the current paragraph group as one persisted chunk."""
+
     if not paragraphs:
         return
 
@@ -132,6 +140,8 @@ def flush_chunk(document_id: str, chunks: list[ChunkInput], paragraphs: list[Par
 
 
 def split_large_paragraph(document_id: str, paragraph: ParagraphInput) -> list[ChunkInput]:
+    """Split an oversized paragraph into overlapping chunks without losing citation metadata."""
+
     words = [word for word in re.split(r"\s+", paragraph.text) if word]
     chunks: list[ChunkInput] = []
     stride = HARD_TOKEN_CAP - OVERLAP_TOKENS
@@ -159,6 +169,8 @@ def split_large_paragraph(document_id: str, paragraph: ParagraphInput) -> list[C
 
 
 def continues_sentence(previous_text: str, next_text: str) -> bool:
+    """Detect whether adjacent page blocks likely form one sentence."""
+
     previous = previous_text.strip()
     next_value = next_text.strip()
 

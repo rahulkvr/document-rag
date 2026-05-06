@@ -37,6 +37,9 @@
     void loadState();
   });
 
+  /**
+   * Loads document status and API readiness, then reconciles selected sources.
+   */
   async function loadState() {
     loadingState = true;
     setupError = null;
@@ -55,6 +58,9 @@
     }
   }
 
+  /**
+   * Uploads selected PDFs to the backend and refreshes indexed document state.
+   */
   async function uploadDocuments(event: SubmitEvent) {
     event.preventDefault();
     uploadError = null;
@@ -83,6 +89,9 @@
     }
   }
 
+  /**
+   * Sends the current question with selected ready documents and stores the cited answer.
+   */
   async function askQuestion(event: SubmitEvent) {
     event.preventDefault();
     askError = null;
@@ -112,6 +121,9 @@
     }
   }
 
+  /**
+   * Calls the backend API and unwraps JSON responses with consistent error handling.
+   */
   async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await fetch(`${apiBase}${path}`, init);
     if (!response.ok) {
@@ -121,6 +133,9 @@
     return response.json() as Promise<T>;
   }
 
+  /**
+   * Converts FastAPI validation and user errors into display-ready messages.
+   */
   async function responseError(response: Response) {
     const payload = await response.json().catch(() => null);
     const detail = payload?.detail;
@@ -136,6 +151,9 @@
     return `Request failed with status ${response.status}.`;
   }
 
+  /**
+   * Keeps all ready documents selected while dropping IDs that are no longer ready.
+   */
   function syncSelectedDocuments(nextDocuments: DocumentSummary[]) {
     const readyIds = nextDocuments.filter((document) => document.status === 'ready').map((document) => document.id);
     selectedIds = [...new Set([...selectedIds.filter((id) => readyIds.includes(id)), ...readyIds])];
