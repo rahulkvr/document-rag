@@ -17,13 +17,22 @@ Build a document Q&A app that can ingest multiple PDFs, retrieve page- and parag
 
 ```env
 GEMINI_API_KEY=...
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.1-pro-preview
 GEMINI_EMBEDDING_MODEL=gemini-embedding-001
 GEMINI_EMBEDDING_DIMENSIONS=768
+DOCUMENT_EMBEDDING_TASK=RETRIEVAL_DOCUMENT
+QUERY_EMBEDDING_TASK=RETRIEVAL_QUERY
+CHUNK_TARGET_TOKENS=900
+CHUNK_HARD_TOKEN_CAP=1200
+CHUNK_OVERLAP_TOKENS=100
+RETRIEVAL_RESULT_LIMIT=8
+RETRIEVAL_CANDIDATE_MULTIPLIER=5
+RETRIEVAL_MIN_CANDIDATES=50
+RETRIEVAL_RRF_RANK_CONSTANT=60
 PUBLIC_API_BASE_URL=http://localhost:8000
 ```
 
-For Vertex AI, add `GOOGLE_GENAI_USE_VERTEXAI=true`, `GOOGLE_CLOUD_PROJECT`, and `GOOGLE_CLOUD_LOCATION=global`. Newer Flash models, such as `gemini-3-flash-preview`, can be selected through `GEMINI_MODEL` after verifying preview and region constraints.
+For Vertex AI, add `GOOGLE_GENAI_USE_VERTEXAI=true`, `GOOGLE_CLOUD_PROJECT`, and `GOOGLE_CLOUD_LOCATION=global`. The answer model stays configurable through `GEMINI_MODEL` so cost/latency can be adjusted without code changes.
 
 ## Ingestion and Metadata
 

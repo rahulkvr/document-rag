@@ -7,14 +7,14 @@ Desktop document Q&A app for the Pharos Labs take-home task.
 - SvelteKit frontend
 - FastAPI backend
 - PostgreSQL with pgvector
-- Gemini via the Google GenAI Python SDK
+- Gemini 3.1 Pro Preview via the Google GenAI Python SDK
 - PyMuPDF/PyMuPDF4LLM PDF extraction
 
 ## Run with Docker Compose
 
 1. Copy `.env.example` to `.env`.
 2. Set `GEMINI_API_KEY`.
-3. Optionally change `GEMINI_MODEL` or `GEMINI_EMBEDDING_DIMENSIONS`.
+3. Optionally change the model, chunking, embedding, or retrieval knobs in `.env`.
 4. Start the stack:
 
 ```sh
@@ -46,6 +46,16 @@ npm run dev
 ```
 
 The frontend calls `PUBLIC_API_BASE_URL`, defaulting to `http://localhost:8000`.
+
+## Configurable RAG Knobs
+
+The defaults in `.env.example` match the submitted behavior. Change these before upload if you want to compare retrieval behavior:
+
+- `CHUNK_TARGET_TOKENS`, `CHUNK_HARD_TOKEN_CAP`, `CHUNK_OVERLAP_TOKENS`
+- `GEMINI_EMBEDDING_MODEL`, `GEMINI_EMBEDDING_DIMENSIONS`, `DOCUMENT_EMBEDDING_TASK`, `QUERY_EMBEDDING_TASK`
+- `RETRIEVAL_RESULT_LIMIT`, `RETRIEVAL_CANDIDATE_MULTIPLIER`, `RETRIEVAL_MIN_CANDIDATES`, `RETRIEVAL_RRF_RANK_CONSTANT`
+
+Existing PDFs should be re-uploaded after changing chunking or embedding settings.
 
 ## Tier 1 Behavior
 

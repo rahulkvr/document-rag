@@ -1,6 +1,7 @@
 from dataclasses import dataclass, replace
 from uuid import UUID
 
+from .config import get_settings
 from .db import connect
 
 
@@ -20,12 +21,17 @@ def retrieve_chunks(
     question: str,
     document_ids: list[str],
     query_embedding: list[float],
-    limit: int = 8,
+    limit: int | None = None,
 ) -> list[RetrievedChunk]:
     """Retrieve chunks with full-text search, vector search, and RRF merging."""
 
+    settings = get_settings()
+    result_limit = limit or settings.retrieval_result_limit
     uuid_ids = [UUID(document_id) for document_id in document_ids]
-    candidate_limit = max(limit * 2, 12)
+    candidate_limit = max(
+        result_limit * settings.retrieval_candidate_multiplier,
+        settings.retrieval_min_candidates,
+    )
 
     with connect() as conn:
         lexical_rows = conn.execute(
@@ -84,14 +90,18 @@ def retrieve_chunks(
             [map_chunk(row) for row in lexical_rows],
             [map_chunk(row) for row in vector_rows],
         ],
-        limit,
+        result_limit,
+        settings.retrieval_rrf_rank_constant,
     )
 
 
-def reciprocal_rank_fusion(result_lists: list[list[RetrievedChunk]], limit: int) -> list[RetrievedChunk]:
+def reciprocal_rank_fusion(
+    result_lists: list[list[RetrievedChunk]],
+    limit: int,
+    rank_constant: int,
+) -> list[RetrievedChunk]:
     """Merge ranked lexical and vector result lists without trusting raw score scales."""
 
-    rank_constant = 60
     chunks_by_id: dict[str, RetrievedChunk] = {}
     scores: dict[str, float] = {}
 

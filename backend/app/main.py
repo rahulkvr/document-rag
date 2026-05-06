@@ -52,7 +52,7 @@ async def upload_documents(files: list[UploadFile] = File(...)) -> UploadResult:
 @app.delete("/documents/{document_id}", response_model=AppState)
 async def remove_document(document_id: str) -> AppState:
     await run_user_action(run_in_threadpool(delete_document, document_id))
-    return AppState(documents=list_documents(), apiConfigured=is_api_configured())
+    return AppState(documents=await run_in_threadpool(list_documents), apiConfigured=is_api_configured())
 
 
 @app.post("/questions", response_model=AnswerResult)
