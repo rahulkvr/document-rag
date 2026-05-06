@@ -1,0 +1,14 @@
+node_modules
+.svelte-kit
+build
+.vite
+.playwright-mcp/
+AGENTS.md
+task/
+.env
+.env.*
+!.env.example
+backend/data/uploads/*
+!backend/data/uploads/.gitkeep
+__pycache__
+*.pyc
