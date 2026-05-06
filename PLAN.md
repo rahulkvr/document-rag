@@ -2,24 +2,23 @@
 
 ## Objective
 
-Build a SvelteKit document Q&A app that can ingest multiple PDFs, retrieve page- and paragraph-aware passages, and answer questions with citations traceable to the original source.
+Build a document Q&A app that can ingest multiple PDFs, retrieve page- and paragraph-aware passages, and answer questions with citations traceable to the original source.
 
 ## Architecture
 
-- SvelteKit + TypeScript for UI, upload flow, and API routes.
-- Docker Compose for local setup: app + PostgreSQL/pgvector.
+- `frontend/`: SvelteKit + TypeScript for the desktop UI.
+- `backend/`: FastAPI + Python for upload handling, PDF extraction, chunking, retrieval, Gemini calls, and API validation.
+- Docker Compose for local setup: frontend + backend + PostgreSQL/pgvector.
 - PostgreSQL stores `documents`, `pages`, `blocks`, `paragraphs`, `chunks`, `messages`, and `citations`.
-- Gemini is called through `@google/genai`; model names and keys come from server-side environment variables.
+- Gemini is called through the Google GenAI Python SDK; model names and keys come from backend environment variables.
 - PyMuPDF4LLM JSON extraction is the preferred parser because it provides layout-aware text and bounding boxes for later source highlighting.
-- The parser sits behind a small boundary. Initially it can run synchronously inside the app container; the same boundary can move to a worker if ingestion becomes slow.
+- The parser sits behind a small backend boundary. Initially it can run synchronously inside the FastAPI container; the same boundary can move to a worker if ingestion becomes slow.
 - PDF.js is the planned source viewer for page rendering and highlight overlays.
 
 ```env
 GEMINI_API_KEY=...
 GEMINI_MODEL=gemini-2.5-flash
-GEMINI_EMBEDDING_MODEL=gemini-embedding-001
-GEMINI_EMBEDDING_DIMENSIONS=768
-DATABASE_URL=postgres://...
+PUBLIC_API_BASE_URL=http://localhost:8000
 ```
 
 For Vertex AI, add `GOOGLE_GENAI_USE_VERTEXAI=true`, `GOOGLE_CLOUD_PROJECT`, and `GOOGLE_CLOUD_LOCATION=global`. Newer Flash models, such as `gemini-3-flash-preview`, can be selected through `GEMINI_MODEL` after verifying preview and region constraints.
@@ -42,6 +41,7 @@ Bounding boxes are stored in page coordinates and can also be normalized to perc
 - Keep tables, lists, and headings attached to their surrounding context when possible.
 - Repeat section headings in `embedding_text` so retrieval has context even when the visible chunk is short.
 - Handle obvious page-spanning paragraphs by merging page-end and next-page-start blocks when sentence flow continues, layout is compatible, and the previous block does not end with sentence punctuation.
+- Keep normal Tier 1 chunks within one page range; only true page-spanning paragraphs should produce multi-page chunks.
 - Keep ambiguous page-boundary cases separate to avoid inventing structure.
 
 This gives two citation layers: logical citation (`paragraph_id` / `chunk_id`) and physical citation (`page_number` + bounding boxes).
